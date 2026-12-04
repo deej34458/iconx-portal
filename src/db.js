@@ -87,6 +87,25 @@ function openDb(file) {
   // Migrations for databases created by earlier versions.
   const oppCols = db.prepare('PRAGMA table_info(opportunities)').all().map((c) => c.name);
   if (!oppCols.includes('show_on_site')) db.exec('ALTER TABLE opportunities ADD COLUMN show_on_site INTEGER NOT NULL DEFAULT 0');
+
+  // Outreach history: every email, form submission, or other touch you log for an opportunity.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS outreach (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      opportunity_id INTEGER NOT NULL REFERENCES opportunities(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL DEFAULT 'initial',
+      method TEXT NOT NULL DEFAULT '',
+      sent_date TEXT NOT NULL,
+      follow_up_date TEXT,
+      recipient TEXT NOT NULL DEFAULT '',
+      subject TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS outreach_opp ON outreach(opportunity_id, sent_date);
+  `);
   return db;
 }
 

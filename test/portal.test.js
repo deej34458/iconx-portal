@@ -113,6 +113,85 @@ test('full workflow', async (t) => {
     assert.deepEqual((await (await fetch(base + '/partnerships.json')).json()), []);
   });
 
+  await t.test('outreach: Dec 3 creates a Dec 9 follow-up; later touches move it; history is kept', async () => {
+    const o = (await call('POST', '/admin/api/opportunities', { brand: 'Test Brand', athlete_event: 'Test Athlete' })).json.opportunity;
+    let r = await call('POST', `/admin/api/opportunities/${o.id}/outreach`, { method: 'Email', sent_date: '2026-12-03', recipient: 'a@example.com' });
+    assert.equal(r.status, 200);
+    assert.equal(r.json.opportunity.follow_up_date, '2026-12-09');
+    assert.equal(r.json.opportunity.date_sent, '2026-12-03');
+    assert.equal(r.json.opportunity.status, 'Sent');
+    assert.equal(r.json.outreach.kind, 'initial');
+    // Mark as sent (older endpoint name) behaves the same.
+    const o2 = (await call('POST', '/admin/api/opportunities', { brand: 'Other Brand' })).json.opportunity;
+    r = await call('POST', `/admin/api/opportunities/${o2.id}/mark-sent`, { date_sent: '2026-12-03' });
+    assert.equal(r.json.opportunity.follow_up_date, '2026-12-09');
+    // Across month and year ends.
+    r = await call('POST', `/admin/api/opportunities/${o2.id}/outreach`, { method: 'Email', sent_date: '2026-12-28' });
+    assert.equal(r.json.opportunity.follow_up_date, '2027-01-03');
+    // A follow-up while still waiting: next date counts from the latest touch.
+    r = await call('POST', `/admin/api/opportunities/${o.id}/outreach`, { method: 'Email', sent_date: '2026-12-10' });
+    assert.equal(r.json.outreach.kind, 'follow_up');
+    assert.equal(r.json.opportunity.follow_up_date, '2026-12-16');
+    assert.equal(r.json.opportunity.date_sent, '2026-12-03');
+    assert.equal(r.json.opportunity.outreach_count, 2);
+    const latestId = r.json.outreach.id;
+    // Editable follow-up date, and no follow-up at all.
+    r = await call('PUT', `/admin/api/outreach/${latestId}`, { follow_up_date: '2026-12-18' });
+    assert.equal(r.json.opportunity.follow_up_date, '2026-12-18');
+    assert.equal((await call('POST', `/admin/api/opportunities/${o.id}/outreach`, { sent_date: '2026-12-11', follow_up_date: '2026-12-01' })).status, 400);
+    // Deleting the latest touch falls back to the previous one.
+    r = await call('DELETE', `/admin/api/outreach/${latestId}`);
+    assert.equal(r.json.opportunity.follow_up_date, '2026-12-09');
+    // A reply ends the unanswered-outreach stage; the history stays.
+    r = await call('PUT', `/admin/api/opportunities/${o.id}`, { status: 'Replied' });
+    assert.equal(r.json.opportunity.status, 'Replied');
+    assert.equal(r.json.opportunity.outreach_count, 1);
+    // Logging again while Replied keeps Replied (no going back to Sent).
+    r = await call('POST', `/admin/api/opportunities/${o.id}/outreach`, { method: 'Email', sent_date: '2026-12-12' });
+    assert.equal(r.json.opportunity.status, 'Replied');
+    // Pasted message is stored exactly.
+    const msg = 'Hi Lisa,\n\nLine two.\n\nThanks,\nD. Jenkins';
+    r = await call('POST', `/admin/api/opportunities/${o.id}/outreach`, { method: 'Email', sent_date: '2026-12-13', subject: 'Hello', body: msg });
+    assert.equal(r.json.outreach.body, msg);
+  });
+
+  await t.test('update-or-add import: run twice, no duplicates; older portals reject the file', async () => {
+    const file = fs.readFileSync(path.join(FX, 'SAMPLE pipeline-update.json'), 'utf8');
+    const { parseDashboard } = require('../src/importers');
+    assert.throws(() => parseDashboard(file.replace('iconx-pipeline-update', 'x'), 'x.json'), /No opportunities/);
+    const before = (await call('GET', '/admin/api/opportunities')).json.opportunities.length;
+    const run = async () => {
+      const p = await call('POST', '/admin/api/import/backup/preview', { filename: 'u.json', content: file });
+      assert.equal(p.json.kind, 'pipeline-update');
+      const c = await call('POST', '/admin/api/import/backup/commit', { token: p.json.token, confirm: true });
+      return { preview: p.json, commit: c.json };
+    };
+    const first = await run();
+    assert.deepEqual(first.preview.items.map((i) => i.action), ['update', 'update', 'add']); // Mi Tienda + Whataburger exist; T-Mobile is new
+    const afterFirst = (await call('GET', '/admin/api/opportunities')).json.opportunities;
+    assert.equal(afterFirst.length, before + 1);
+    const second = await run();
+    assert.deepEqual(second.preview.items.map((i) => i.action), ['update', 'update', 'update']);
+    assert.deepEqual(second.preview.items.map((i) => i.outreach_new), [0, 0, 0]);
+    const afterSecond = (await call('GET', '/admin/api/opportunities')).json.opportunities;
+    assert.equal(afterSecond.length, before + 1);
+    for (const brand of ['H-E-B / Mi Tienda', 'Whataburger', 'T-Mobile']) {
+      const o = afterSecond.filter((x) => x.brand === brand);
+      assert.equal(o.length, 1, brand);
+      assert.equal(o[0].status, 'Sent');
+      assert.equal(o[0].date_sent, '2026-12-03');
+      assert.equal(o[0].follow_up_date, '2026-12-09');
+      assert.equal(o[0].outreach_count, 1, brand);
+      assert.equal(o[0].athlete_event, 'Yordan Álvarez');
+    }
+    const tm = afterSecond.find((x) => x.brand === 'T-Mobile');
+    assert.equal(tm.last_method, 'Form submission');
+    assert.equal(tm.notes.split('$100,000').length - 1, 1);
+    const heb = afterSecond.find((x) => x.brand === 'H-E-B / Mi Tienda');
+    assert.equal(heb.contact_name, 'Sample Contact');
+    assert.equal(heb.campaign_name, 'A Taste of Home');
+  });
+
   await t.test('backup export round-trips', async () => {
     const e = await call('GET', '/admin/api/export');
     assert.equal(e.json.app, 'iconx-portal');
@@ -123,5 +202,7 @@ test('full workflow', async (t) => {
     assert.deepEqual(after.opportunities, e.json.opportunities);
     assert.deepEqual(after.contacts, e.json.contacts);
     assert.deepEqual(after.drafts, e.json.drafts);
+    assert.deepEqual(after.outreach, e.json.outreach);
+    assert.ok(e.json.outreach.length > 0);
   });
 });

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { STAGES } = require('./db');
 const { generateDraft } = require('./drafts');
 const { parseContactFiles, flagDuplicates, parseDashboard, normStatus, toDate } = require('./importers');
+const { createOutreach, METHODS } = require('./outreach');
 
 const CONTACT_FIELDS = ['first_name', 'last_name', 'company', 'title', 'email', 'linkedin', 'phone', 'notes', 'source_file', 'source_sheet'];
 const OPP_FIELDS = ['brand', 'campaign_name', 'athlete_event', 'campaign_idea', 'athlete_intro', 'brand_fit', 'ask', 'contact_name', 'email', 'next_action', 'notes'];
@@ -13,6 +14,7 @@ const intOrNull = (v) => (v === '' || v == null ? null : Number.isInteger(Number
 
 function buildApi(db) {
   const r = express.Router();
+  const outreach = createOutreach(db);
 
   // ---------- contacts ----------
   const contactById = db.prepare('SELECT * FROM contacts WHERE id = ?');
@@ -130,7 +132,11 @@ function buildApi(db) {
   // ---------- opportunities ----------
   const oppById = db.prepare('SELECT * FROM opportunities WHERE id = ?');
   const oppSelect = `SELECT o.*, c.first_name AS c_first, c.last_name AS c_last, c.company AS c_company, c.title AS c_title,
-      (SELECT COUNT(*) FROM drafts d WHERE d.opportunity_id = o.id) AS draft_count
+      (SELECT COUNT(*) FROM drafts d WHERE d.opportunity_id = o.id) AS draft_count,
+      (SELECT COUNT(*) FROM outreach x WHERE x.opportunity_id = o.id) AS outreach_count,
+      (SELECT x.method FROM outreach x WHERE x.opportunity_id = o.id ORDER BY x.sent_date DESC, x.id DESC LIMIT 1) AS last_method,
+      (SELECT x.sent_date FROM outreach x WHERE x.opportunity_id = o.id ORDER BY x.sent_date DESC, x.id DESC LIMIT 1) AS last_outreach_date,
+      (SELECT x.recipient FROM outreach x WHERE x.opportunity_id = o.id ORDER BY x.sent_date DESC, x.id DESC LIMIT 1) AS last_recipient
       FROM opportunities o LEFT JOIN contacts c ON c.id = o.contact_id`;
   const oppRow = (id) => db.prepare(`${oppSelect} WHERE o.id = ?`).get(id);
 
@@ -175,16 +181,32 @@ function buildApi(db) {
     res.json({ ok: true });
   });
 
-  r.post('/opportunities/:id/mark-sent', (req, res) => {
+  // Mark as sent / log a form submission / log a follow-up: all create an outreach entry.
+  const sendErr = (res, e) => res.status(e.status || 500).json({ error: e.status ? e.message : 'Could not save that.' });
+  r.post(['/opportunities/:id/mark-sent', '/opportunities/:id/outreach'], (req, res) => {
     const o = oppById.get(req.params.id);
     if (!o) return res.status(404).json({ error: 'Opportunity not found.' });
-    const dateSent = toDate(req.body.date_sent);
-    if (!dateSent) return res.status(400).json({ error: 'Choose the date you sent it.' });
-    const followUp = toDate(req.body.follow_up_date);
-    db.prepare(`UPDATE opportunities SET status = 'Sent', date_sent = ?, follow_up_date = ?,
-        next_action = CASE WHEN ? <> '' THEN ? ELSE next_action END, updated_at = datetime('now') WHERE id = ?`)
-      .run(dateSent, followUp, followUp ? 'Follow up' : '', followUp ? 'Follow up' : '', o.id);
-    res.json({ opportunity: oppRow(o.id) });
+    try {
+      const b = { ...(req.body || {}) };
+      if (!b.sent_date && b.date_sent) b.sent_date = b.date_sent; // older clients
+      const entry = db.transaction(() => outreach.log(o.id, b))();
+      res.json({ outreach: entry, opportunity: oppRow(o.id) });
+    } catch (e) { sendErr(res, e); }
+  });
+  r.get('/opportunities/:id/outreach', (req, res) => {
+    res.json({ outreach: outreach.listFor(req.params.id), methods: METHODS });
+  });
+  r.put('/outreach/:id', (req, res) => {
+    try {
+      const entry = db.transaction(() => outreach.update(req.params.id, req.body || {}))();
+      res.json({ outreach: entry, opportunity: oppRow(entry.opportunity_id) });
+    } catch (e) { sendErr(res, e); }
+  });
+  r.delete('/outreach/:id', (req, res) => {
+    const entry = outreach.getOne(req.params.id);
+    if (!entry) return res.json({ ok: true });
+    db.transaction(() => outreach.remove(entry.id))();
+    res.json({ ok: true, opportunity: oppRow(entry.opportunity_id) });
   });
 
   // ---------- drafts ----------
@@ -271,6 +293,7 @@ function buildApi(db) {
       opportunities: db.prepare('SELECT * FROM opportunities ORDER BY id').all(),
       contacts: db.prepare('SELECT * FROM contacts ORDER BY id').all(),
       drafts: db.prepare('SELECT * FROM drafts ORDER BY id').all(),
+      outreach: db.prepare('SELECT * FROM outreach ORDER BY id').all(),
     };
     const stamp = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename="ICONX-backup-${stamp}.json"`);
@@ -286,9 +309,30 @@ function buildApi(db) {
     return token;
   }
 
-  const counts = () => db.prepare(`SELECT (SELECT COUNT(*) FROM opportunities) opportunities, (SELECT COUNT(*) FROM contacts) contacts, (SELECT COUNT(*) FROM drafts) drafts`).get();
+  const counts = () => db.prepare(`SELECT (SELECT COUNT(*) FROM opportunities) opportunities, (SELECT COUNT(*) FROM contacts) contacts, (SELECT COUNT(*) FROM drafts) drafts, (SELECT COUNT(*) FROM outreach) outreach`).get();
 
   r.post('/import/backup/preview', (req, res) => {
+    // "Update or add" files never replace anything.
+    let maybe = null;
+    try { maybe = JSON.parse(String(req.body.content || '')); } catch { /* not JSON */ }
+    if (maybe && maybe.format === 'iconx-pipeline-update' && Array.isArray(maybe.updates)) {
+      const plan = outreach.planUpdates(maybe.updates);
+      const token = stash({ kind: 'pipeline-update', updates: maybe.updates });
+      return res.json({
+        token,
+        kind: 'pipeline-update',
+        label: 'Update or add opportunities',
+        existing: counts(),
+        items: plan.map((p) => ({
+          brand: p.set.brand, campaign_name: p.set.campaign_name, athlete_event: p.set.athlete_event, status: p.set.status || '',
+          action: p.match ? 'update' : 'add', match_id: p.match ? p.match.id : null,
+          match_label: p.match ? [p.match.brand, p.match.campaign_name, p.match.athlete_event].filter(Boolean).join(', ') : '',
+          ambiguous: p.ambiguous,
+          outreach_new: p.outreach.filter((x) => !x.duplicateOf).length,
+          outreach_existing: p.outreach.filter((x) => x.duplicateOf).length,
+        })),
+      });
+    }
     try {
       const parsed = parseDashboard(str(req.body.content, 20 * 1024 * 1024), str(req.body.filename, 200));
       const token = stash(parsed);
@@ -298,7 +342,7 @@ function buildApi(db) {
         token,
         kind: parsed.kind,
         label: parsed.label,
-        incoming: { opportunities: parsed.opportunities.length, contacts: parsed.contacts.length, drafts: parsed.drafts.length, by_status: byStatus },
+        incoming: { opportunities: parsed.opportunities.length, contacts: parsed.contacts.length, drafts: parsed.drafts.length, outreach: (parsed.outreach || []).length, by_status: byStatus },
         existing: counts(),
         sample: parsed.opportunities.slice(0, 12).map((o) => ({ brand: o.brand, campaign_name: o.campaign_name, athlete_event: o.athlete_event, status: normStatus(o.status) })),
       });
@@ -311,10 +355,16 @@ function buildApi(db) {
     const item = pending.get(str(req.body.token, 64));
     if (!item) return res.status(400).json({ error: 'This preview expired. Choose the file again.' });
     if (req.body.confirm !== true) return res.status(400).json({ error: 'Confirmation required.' });
+    if (item.data.kind === 'pipeline-update') {
+      const results = outreach.applyUpdates(item.data.updates);
+      pending.delete(str(req.body.token, 64));
+      return res.json({ ok: true, results, now: counts() });
+    }
     const parsed = item.data;
     const replaceContacts = parsed.kind === 'iconx-backup' || (parsed.contacts.length > 0 && req.body.replace_contacts === true);
     db.transaction(() => {
       if (parsed.kind === 'iconx-backup') {
+        db.prepare('DELETE FROM outreach').run();
         db.prepare('DELETE FROM drafts').run();
         db.prepare('DELETE FROM opportunities').run();
         db.prepare('DELETE FROM contacts').run();
@@ -333,9 +383,14 @@ function buildApi(db) {
         const insD = db.prepare(`INSERT INTO drafts (${dCols.join(',')}) VALUES (${dCols.map((c) => '@' + c).join(',')})`);
         const oppIds = new Set(db.prepare('SELECT id FROM opportunities').all().map((x) => x.id));
         const contactIds = new Set(db.prepare('SELECT id FROM contacts').all().map((x) => x.id));
+        const xCols = ['id', 'opportunity_id', 'kind', 'method', 'sent_date', 'follow_up_date', 'recipient', 'subject', 'body', 'notes', 'created_at', 'updated_at'];
+        const insX = db.prepare(`INSERT INTO outreach (${xCols.join(',')}) VALUES (${xCols.map((c) => '@' + c).join(',')})`);
+        (parsed.outreach || []).filter((x) => oppIds.has(x.opportunity_id) && x.sent_date)
+          .forEach((x) => insX.run(Object.fromEntries(xCols.map((k) => [k, x[k] ?? (['id', 'follow_up_date'].includes(k) ? null : k === 'kind' ? 'initial' : ['created_at', 'updated_at'].includes(k) ? new Date().toISOString() : '')]))));
         parsed.drafts.filter((d) => oppIds.has(d.opportunity_id)).map((d) => ({ ...d, contact_id: contactIds.has(d.contact_id) ? d.contact_id : null })).forEach((d) => insD.run(Object.fromEntries(dCols.map((k) => [k, d[k] ?? (['id', 'contact_id'].includes(k) ? null : k === 'include_deck' ? 0 : '')]))));
       } else {
         // Original dashboard (HTML starter data or its JSON backup): replace the pipeline.
+        db.prepare('DELETE FROM outreach').run();
         db.prepare('DELETE FROM drafts').run();
         db.prepare('DELETE FROM opportunities').run();
         if (replaceContacts) db.prepare('DELETE FROM contacts').run();

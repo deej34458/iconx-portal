@@ -52,19 +52,22 @@
   }
   function $(sel, root) { return (root || document).querySelector(sel); }
 
-  function today() { return new Date().toLocaleDateString('en-CA'); }
+  // Dates are Eastern-time calendar days.
+  function today() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
   function addDays(iso, n) {
     var p = iso.split('-').map(Number);
-    var d = new Date(p[0], p[1] - 1, p[2] + n);
-    return d.toLocaleDateString('en-CA');
+    return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10);
   }
+  var FOLLOW_UP_DAYS = 6;
+  var METHODS = ['Email', 'Form submission', 'LinkedIn', 'Phone call', 'Text message', 'In person', 'Other'];
   function fmtDate(iso) {
     if (!iso) return '';
     var p = iso.split('-').map(Number);
     return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
   function fullName(c) { return ((c.first_name || '') + ' ' + (c.last_name || '')).trim(); }
-  function isDue(o) { return !!o.follow_up_date && o.follow_up_date <= today() && CLOSED.indexOf(o.status) < 0; }
+  // Only opportunities still waiting on a reply get flagged. Replied, Meeting, Negotiating, Won and Closed never do.
+  function isDue(o) { return o.status === 'Sent' && !!o.follow_up_date && o.follow_up_date <= today(); }
   function oppLabel(o) {
     var main = [o.brand, o.campaign_name].filter(Boolean).join(': ');
     if (o.athlete_event) main = main ? main + ' (' + o.athlete_event + ')' : o.athlete_event;
@@ -227,10 +230,13 @@
           h('h2', null, 'Follow-ups due (' + dueList.length + ')'),
           h('ul', null, dueList.map(function (o) {
             var overdue = o.follow_up_date < today();
+            var last = o.last_outreach_date || o.date_sent;
             return h('li', null,
               h('span', null, h('strong', null, o.brand || '—'), (o.athlete_event || o.campaign_name) ? ', ' + (o.athlete_event || o.campaign_name) : '', ' ',
-                h('span', { class: 'badge ' + (overdue ? 'overdue' : 'due') }, overdue ? 'Overdue since ' + fmtDate(o.follow_up_date) : 'Due today')),
+                h('span', { class: 'badge ' + (overdue ? 'overdue' : 'due') }, overdue ? 'Overdue since ' + fmtDate(o.follow_up_date) : 'Due today'),
+                last ? h('div', { class: 'muted small' }, 'Last outreach ' + fmtDate(last) + (o.last_method ? ' by ' + o.last_method.toLowerCase() : '') + ', no reply yet') : null),
               h('span', { class: 'btn-row' },
+                h('button', { class: 'btn accent small', type: 'button', onclick: function () { logOutreach(o, { after: function () { draw(); } }); } }, 'Log follow-up'),
                 h('button', { class: 'btn secondary small', type: 'button', onclick: function () { startDraftFromOpp(o); } }, 'Draft email'),
                 h('button', { class: 'btn secondary small', type: 'button', onclick: function () { editOpp(o); } }, 'Edit')));
           }))));
@@ -265,13 +271,14 @@
         h('tbody', null, rows.map(function (o) {
           var sel = h('select', { 'aria-label': 'Status for ' + (o.brand || 'opportunity') }, STAGES.map(function (s) { return h('option', { value: s, selected: o.status === s ? 'selected' : null }, s); }));
           sel.addEventListener('change', function () {
-            if (sel.value === 'Sent' && !o.date_sent) { sel.value = o.status; markSent(o, function () { draw(); }); return; }
+            if (sel.value === 'Sent' && !o.outreach_count) { sel.value = o.status; logOutreach(o, { after: function () { draw(); } }); return; }
             api('PUT', '/opportunities/' + o.id, { status: sel.value }).then(function (j) { replaceOpp(j.opportunity); toast('Status updated'); draw(); }).catch(fail);
           });
           var fu = null;
           if (o.follow_up_date) {
-            var cls = CLOSED.indexOf(o.status) < 0 ? (o.follow_up_date < today() ? 'overdue' : o.follow_up_date === today() ? 'due' : '') : '';
-            fu = cls ? h('span', { class: 'badge ' + cls }, fmtDate(o.follow_up_date)) : fmtDate(o.follow_up_date);
+            var cls = isDue(o) ? (o.follow_up_date < today() ? 'overdue' : 'due') : '';
+            fu = cls ? h('span', { class: 'badge ' + cls }, fmtDate(o.follow_up_date))
+              : o.status === 'Sent' ? fmtDate(o.follow_up_date) : h('span', { class: 'muted', title: 'Not flagged: this opportunity is past the waiting-on-reply stage' }, fmtDate(o.follow_up_date));
           }
           return h('tr', null,
             h('td', { class: 'brand-cell', 'data-label': 'Brand' }, h('strong', null, o.brand || '—'), h('span', { class: 'muted small' }, o.campaign_name),
@@ -280,11 +287,12 @@
             h('td', { 'data-label': 'Contact' }, o.contact_name || (o.contact_id ? fullName({ first_name: o.c_first, last_name: o.c_last }) : ''),
               o.email ? h('div', { class: 'muted small' }, o.email) : null),
             h('td', { 'data-label': 'Status' }, sel),
-            h('td', { 'data-label': 'Sent' }, fmtDate(o.date_sent)),
+            h('td', { 'data-label': 'Sent' }, fmtDate(o.date_sent), o.last_method ? h('div', { class: 'muted small' }, o.last_method + (o.outreach_count > 1 ? ', ' + o.outreach_count + ' touches' : '')) : null),
             h('td', { 'data-label': 'Follow-up' }, fu),
             h('td', { 'data-label': 'Next' }, o.next_action),
             h('td', { class: 'cell-actions' }, h('div', { class: 'btn-row' },
               h('button', { class: 'btn secondary small', type: 'button', onclick: function () { startDraftFromOpp(o); } }, 'Draft email'),
+              h('button', { class: 'btn secondary small', type: 'button', onclick: function () { logOutreach(o, { after: function () { draw(); } }); } }, o.outreach_count ? 'Log follow-up' : 'Log outreach'),
               h('button', { class: 'btn ghost small', type: 'button', onclick: function () { editOpp(o); } }, 'Edit'))));
         }))));
     }
@@ -302,6 +310,7 @@
     var isNew = !o;
     o = o || { status: 'Draft' };
     var contactBox = h('div');
+    var historyBox = h('div', { class: 'field history' });
     var chosen = { id: o.contact_id || null };
     var form = h('form', { class: 'form' },
       h('div', { class: 'grid2' }, field('Brand', 'brand', o.brand), field('Campaign name', 'campaign_name', o.campaign_name)),
@@ -315,6 +324,7 @@
       h('div', { class: 'grid2' }, field('Status', 'status', o.status, { type: 'select', options: STAGES }), field('Next action', 'next_action', o.next_action)),
       h('div', { class: 'grid2' }, field('Date sent', 'date_sent', o.date_sent, { type: 'date' }), field('Follow-up date', 'follow_up_date', o.follow_up_date, { type: 'date' })),
       field('Notes', 'notes', o.notes, { type: 'textarea' }),
+      isNew ? null : historyBox,
       h('div', { class: 'field' },
         h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'show_on_site', checked: !!o.show_on_site }), 'Show under \u201cRecent partnerships\u201d on iconxpartners.com'),
         h('p', { class: 'hint' }, 'Only works when the status is Won. The website shows the brand and the athlete or event name, nothing else.')));
@@ -351,6 +361,7 @@
       }
     }
     drawContact();
+    if (!isNew) drawHistory(o, historyBox);
 
     var save = h('button', { class: 'btn', type: 'button', onclick: function () {
       var d = formData(form);
@@ -369,23 +380,90 @@
     openModal(isNew ? 'New opportunity' : 'Edit opportunity', form, [del, h('div', { class: 'btn-row' }, h('button', { class: 'btn secondary', type: 'button', onclick: closeModal }, 'Cancel'), save)]);
   }
 
-  function markSent(o, after) {
-    var sentInput = h('input', { type: 'date', name: 'date_sent', value: today() });
-    var fuInput = h('input', { type: 'date', name: 'follow_up_date', value: addDays(today(), 7) });
-    var quick = h('div', { class: 'btn-row', style: 'margin-top:6px' }, [3, 7, 14].map(function (n) {
-      return h('button', { class: 'btn secondary small', type: 'button', onclick: function () { fuInput.value = addDays(sentInput.value || today(), n); } }, '+' + n + ' days');
-    }).concat(h('button', { class: 'btn ghost small', type: 'button', onclick: function () { fuInput.value = ''; } }, 'No follow-up')));
+  // Outreach history inside the opportunity editor.
+  function drawHistory(o, box) {
+    box.textContent = '';
+    box.appendChild(h('div', { class: 'history-head' }, h('span', { class: 'label' }, 'Outreach history'),
+      h('button', { class: 'btn secondary small', type: 'button', onclick: function () { logOutreach(o, { after: refreshPipeline }); } }, 'Log outreach')));
+    api('GET', '/opportunities/' + o.id + '/outreach').then(function (j) {
+      if (!j.outreach.length) { box.appendChild(h('p', { class: 'hint' }, 'Nothing logged yet. Use Log outreach after you send an email or submit a form.')); return; }
+      box.appendChild(h('ol', { class: 'history-list' }, j.outreach.slice().reverse().map(function (x) {
+        return h('li', null,
+          h('div', { class: 'history-top' },
+            h('span', null, h('strong', null, fmtDate(x.sent_date)), ', ', (x.method || 'Method not recorded').toLowerCase(), x.kind === 'follow_up' ? ' (follow-up)' : ''),
+            h('span', { class: 'btn-row' },
+              h('button', { class: 'btn ghost small', type: 'button', onclick: function () { logOutreach(o, { entry: x, after: refreshPipeline }); } }, 'Edit'),
+              h('button', { class: 'btn ghost small', type: 'button', onclick: function () {
+                if (!confirm('Delete this outreach entry? The follow-up date will be recalculated from what’s left.')) return;
+                api('DELETE', '/outreach/' + x.id).then(function (r) { if (r.opportunity) replaceOpp(r.opportunity); drawHistory(r.opportunity || o, box); refreshPipeline(); }).catch(fail);
+              } }, 'Delete'))),
+          x.recipient ? h('div', { class: 'small' }, 'To: ' + x.recipient) : null,
+          x.subject ? h('div', { class: 'small' }, 'Subject: ' + x.subject) : null,
+          x.follow_up_date ? h('div', { class: 'small muted' }, 'Follow-up set for ' + fmtDate(x.follow_up_date)) : null,
+          x.notes ? h('div', { class: 'small muted' }, x.notes) : null,
+          x.body ? h('details', null, h('summary', null, 'Message'), h('pre', { class: 'message' }, x.body)) : h('div', { class: 'small muted' }, 'Message not saved'));
+      })));
+    }).catch(fail);
+  }
+  function refreshPipeline() { loadOpps().then(function () { if (renderPipeline.redraw && (location.hash || '#pipeline') === '#pipeline') renderPipeline.redraw(); }).catch(fail); }
+
+  // Mark as sent, log a form submission, or log a follow-up. Also edits an existing entry (opts.entry).
+  function logOutreach(o, opts) {
+    opts = opts || {};
+    var x = opts.entry || null;
+    var isFirst = !x && !o.outreach_count;
+    var method = h('select', { name: 'method' }, METHODS.map(function (m) {
+      var cur = x ? x.method : (o.last_method || 'Email');
+      return h('option', { value: m, selected: m === cur ? 'selected' : null }, m);
+    }));
+    var sentInput = h('input', { type: 'date', name: 'sent_date', value: x ? x.sent_date : today() });
+    var fuInput = h('input', { type: 'date', name: 'follow_up_date', value: x ? (x.follow_up_date || '') : addDays(today(), FOLLOW_UP_DAYS) });
+    var fuTouched = !!x;
+    fuInput.addEventListener('input', function () { fuTouched = true; });
+    sentInput.addEventListener('input', function () { if (!fuTouched && sentInput.value) fuInput.value = addDays(sentInput.value, FOLLOW_UP_DAYS); });
+    var quick = h('div', { class: 'btn-row', style: 'margin-top:6px' }, [3, 6, 14].map(function (n) {
+      return h('button', { class: 'btn secondary small', type: 'button', onclick: function () { fuTouched = true; fuInput.value = addDays(sentInput.value || today(), n); } }, '+' + n + ' days');
+    }).concat(h('button', { class: 'btn ghost small', type: 'button', onclick: function () { fuTouched = true; fuInput.value = ''; } }, 'No follow-up')));
+    var recipient = h('input', { name: 'recipient', autocomplete: 'off', value: x ? x.recipient : (opts.recipient || o.last_recipient || o.email || '') });
+    var subject = h('input', { name: 'subject', autocomplete: 'off', value: x ? x.subject : '' });
+    var body = h('textarea', { name: 'body', rows: 8, 'aria-label': 'Message as sent', placeholder: 'Paste the email exactly as you sent it from Purelymail. Leave blank if you don’t have it.' });
+    body.value = x ? x.body : '';
+    var notes = h('textarea', { name: 'notes', rows: 2, placeholder: 'e.g. Proposal submitted with a proposed budget' });
+    notes.value = x ? x.notes : '';
+    var sentLabel = h('span', null, 'Date sent');
+    var recLabel = h('span', null, 'Recipient');
+    function relabel() {
+      var form = method.value === 'Form submission';
+      sentLabel.textContent = form ? 'Date submitted' : 'Date sent';
+      recLabel.textContent = form ? 'Form name or recipient' : 'Recipient';
+    }
+    method.addEventListener('change', relabel); relabel();
+    var useDraft = opts.draft ? h('button', { class: 'btn secondary small', type: 'button', onclick: function () {
+      subject.value = opts.draft.subject || ''; body.value = opts.draft.body || ''; if (opts.draft.recipient) recipient.value = opts.draft.recipient;
+    } }, 'Use my draft') : null;
     var content = h('div', { class: 'form' },
-      h('p', { style: 'margin:0' }, 'Use this after you’ve sent the email from Purelymail.'),
+      h('p', { style: 'margin:0' }, x ? 'Edit this outreach entry.' : isFirst ? 'Log this after you’ve sent the email or submitted the form yourself.' : 'Log another touch. The next follow-up is counted from this one.'),
       h('div', { class: 'grid2' },
-        h('div', { class: 'field' }, h('label', null, 'Date sent', sentInput)),
-        h('div', { class: 'field' }, h('label', null, 'Follow-up date', fuInput), quick)));
+        h('div', { class: 'field' }, h('label', null, 'How you reached out', method)),
+        h('div', { class: 'field' }, h('label', null, recLabel, recipient))),
+      h('div', { class: 'grid2' },
+        h('div', { class: 'field' }, h('label', null, sentLabel, sentInput)),
+        h('div', { class: 'field' }, h('label', null, 'Follow-up date', fuInput), quick, h('p', { class: 'hint' }, 'Defaults to ' + FOLLOW_UP_DAYS + ' days later. Change it if you like.'))),
+      h('div', { class: 'field' }, h('label', null, 'Subject', h('span', { class: 'opt' }, ' (optional)'), subject)),
+      h('div', { class: 'field' }, h('div', { class: 'history-head' }, h('span', { class: 'label' }, 'Message as sent ', h('span', { class: 'opt' }, '(optional)')), useDraft), body),
+      h('div', { class: 'field' }, h('label', null, 'Notes', h('span', { class: 'opt' }, ' (optional)'), notes)));
     var btn = h('button', { class: 'btn accent', type: 'button', onclick: function () {
-      if (!sentInput.value) { toast('Choose the date you sent it.', true); return; }
-      api('POST', '/opportunities/' + o.id + '/mark-sent', { date_sent: sentInput.value, follow_up_date: fuInput.value || null })
-        .then(function (j) { replaceOpp(j.opportunity); closeModal(); toast('Marked as Sent'); if (after) after(j.opportunity); }).catch(fail);
-    } }, 'Mark as sent');
-    openModal(o.brand ? 'Mark ' + o.brand + ' as sent' : 'Mark as sent', content, [h('span'), h('div', { class: 'btn-row' }, h('button', { class: 'btn secondary', type: 'button', onclick: closeModal }, 'Cancel'), btn)]);
+      if (!sentInput.value) { toast('Enter the date you sent or submitted it.', true); return; }
+      var payload = { method: method.value, sent_date: sentInput.value, follow_up_date: fuInput.value || null, recipient: recipient.value, subject: subject.value, body: body.value, notes: notes.value };
+      var req = x ? api('PUT', '/outreach/' + x.id, payload) : api('POST', '/opportunities/' + o.id + '/outreach', payload);
+      req.then(function (j) {
+        replaceOpp(j.opportunity); closeModal();
+        toast(x ? 'Outreach updated' : (j.opportunity.follow_up_date ? 'Logged. Follow up ' + fmtDate(j.opportunity.follow_up_date) : 'Logged'));
+        if (opts.after) opts.after(j.opportunity);
+      }).catch(fail);
+    } }, x ? 'Save' : isFirst ? 'Mark as sent' : 'Log follow-up');
+    var title = x ? 'Edit outreach' : (isFirst ? 'Mark as sent' : 'Log follow-up') + (o.brand ? ': ' + o.brand : '');
+    openModal(title, content, [h('span'), h('div', { class: 'btn-row' }, h('button', { class: 'btn secondary', type: 'button', onclick: closeModal }, 'Cancel'), btn)]);
   }
 
   // =====================================================================
@@ -720,11 +798,11 @@
           h('button', { class: 'btn secondary', type: 'button', id: 'copy-recipient', onclick: function () { if (!rec.value) return toast('No recipient yet.', true); copyText(rec.value, 'Recipient'); } }, 'Copy recipient'),
           h('button', { class: 'btn secondary', type: 'button', id: 'copy-subject', onclick: function () { if (!subj.value) return toast('No subject yet.', true); copyText(subj.value, 'Subject'); } }, 'Copy subject'),
           h('button', { class: 'btn secondary', type: 'button', id: 'copy-message', onclick: function () { if (!body.value) return toast('No message yet.', true); copyText(body.value, 'Message'); } }, 'Copy message')),
-        h('p', { class: 'hint', style: 'margin:0' }, 'Copying doesn’t change the status. Paste into Purelymail, send it yourself, then use Mark as sent.'),
+        h('p', { class: 'hint', style: 'margin:0' }, 'Copying doesn’t change the status. Paste into Purelymail, send it yourself, then use Mark as sent to log it.'),
         h('div', { class: 'btn-row', style: 'justify-content:space-between;border-top:1px solid var(--line);padding-top:12px' },
           h('button', { class: 'btn', type: 'button', id: 'save-draft', onclick: function () { saveDraft().then(function () { toast('Draft saved'); }).catch(fail); } }, 'Save draft'),
           h('button', { class: 'btn accent', type: 'button', id: 'mark-sent', onclick: function () {
-            var go2 = function (opp) { markSent(opp, function (updated) { replaceOpp(updated); drawOutput(); drawSaved(); }); };
+            var go2 = function (opp) { logOutreach(opp, { recipient: comp.recipient, draft: { subject: comp.subject, body: comp.body, recipient: comp.recipient }, after: function (updated) { replaceOpp(updated); drawOutput(); drawSaved(); } }); };
             if (comp.dirty || comp.oppId === 'new' || !currentOpp()) {
               if (!comp.oppId) { toast('Choose or create an opportunity first.', true); return; }
               saveDraft().then(function (j) { go2(j.opportunity); }).catch(fail);
@@ -811,13 +889,14 @@
     var pPrev = h('div');
     grid.appendChild(h('section', { class: 'panel pad' },
       h('h2', null, 'Import pipeline'),
-      h('p', { class: 'muted', style: 'margin-top:0' }, 'ICONX-Dashboard.html (starter opportunities), your original dashboard’s JSON backup, or a backup exported here. You’ll see the counts before anything changes.'),
+      h('p', { class: 'muted', style: 'margin-top:0' }, 'ICONX-Dashboard.html (starter opportunities), your original dashboard’s JSON backup, a backup exported here, or an “update or add” file. You’ll see exactly what will change before anything does.'),
       pFile, pPrev));
     pFile.addEventListener('change', function () {
       var f = pFile.files[0];
       pPrev.textContent = '';
       if (!f) return;
       readFile(f).then(function (text) { return api('POST', '/import/backup/preview', { filename: f.name, content: text }); }).then(function (j) {
+        if (j.kind === 'pipeline-update') { previewUpdate(j); return; }
         var statusText = Object.keys(j.incoming.by_status).map(function (k) { return k + ' ' + j.incoming.by_status[k]; }).join(', ');
         var replaceContacts = h('input', { type: 'checkbox' });
         var ack = h('input', { type: 'checkbox' });
@@ -853,6 +932,34 @@
           btn));
       }).catch(function (e) { fail(e); pFile.value = ''; });
     });
+
+    // "Update or add" files: nothing is replaced; matching opportunities are updated.
+    function previewUpdate(j) {
+      var btn = h('button', { class: 'btn accent', type: 'button' }, 'Update and add');
+      btn.addEventListener('click', function () {
+        btn.disabled = true;
+        api('POST', '/import/backup/commit', { token: j.token, confirm: true }).then(function (r) {
+          pPrev.textContent = '';
+          var upd = r.results.filter(function (x) { return x.updated; }).length;
+          var logged = r.results.reduce(function (a, x) { return a + x.logged; }, 0);
+          var skipped = r.results.reduce(function (a, x) { return a + x.skipped; }, 0);
+          pPrev.appendChild(h('p', { class: 'preview' }, 'Done. Updated ' + upd + ', added ' + (r.results.length - upd) + '. Logged ' + logged + ' outreach ' + (logged === 1 ? 'entry' : 'entries') +
+            (skipped ? ' (' + skipped + ' already logged, skipped)' : '') + '. You now have ' + r.now.opportunities + ' opportunities.'));
+          pFile.value = ''; state.opps = []; toast('Import complete');
+        }).catch(function (e) { btn.disabled = false; fail(e); });
+      });
+      pPrev.appendChild(h('div', { class: 'preview' },
+        h('h3', null, j.label),
+        h('p', { class: 'small muted', style: 'margin-top:0' }, 'Nothing gets replaced or deleted. Matching opportunities are updated, new ones are added, and outreach already logged is skipped, so importing this file again won’t create duplicates.'),
+        h('table', null, h('tr', null, h('th', null, 'Opportunity'), h('th', null, 'What happens'), h('th', null, 'Outreach')),
+          j.items.map(function (it) {
+            return h('tr', null,
+              h('td', null, [it.brand, it.campaign_name].filter(Boolean).join(': '), it.athlete_event ? ' (' + it.athlete_event + ')' : ''),
+              h('td', null, it.action === 'update' ? 'Update existing: ' + it.match_label + (it.ambiguous ? ' (several matched; this one is updated)' : '') : 'Add new'),
+              h('td', null, (it.outreach_new ? it.outreach_new + ' to log' : 'none new') + (it.outreach_existing ? ', ' + it.outreach_existing + ' already logged' : '')));
+          })),
+        h('div', { style: 'margin-top:12px' }, btn)));
+    }
 
     // Contacts import
     var cFile = h('input', { type: 'file', multiple: true, accept: '.xlsx,.xlsm,.csv', 'aria-label': 'Contact spreadsheets' });

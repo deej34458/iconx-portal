@@ -1,0 +1,88 @@
+{
+  "format": "iconx-pipeline-update",
+  "version": 1,
+  "description": "SAMPLE update file for tests. Fake contacts.",
+  "updates": [
+    {
+      "match": {
+        "brands": [
+          "H-E-B",
+          "Mi Tienda"
+        ],
+        "athlete_event": "Yordan Álvarez"
+      },
+      "set": {
+        "brand": "H-E-B / Mi Tienda",
+        "campaign_name": "A Taste of Home",
+        "athlete_event": "Yordan Álvarez",
+        "contact_name": "Sample Contact",
+        "email": "sample.contact@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "sample.contact@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    },
+    {
+      "match": {
+        "brands": [
+          "Whataburger"
+        ],
+        "athlete_event": "Yordan Álvarez"
+      },
+      "set": {
+        "brand": "Whataburger",
+        "campaign_name": "What a Blast / The No. 44 Combo",
+        "athlete_event": "Yordan Álvarez",
+        "email": "pr@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "pr@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    },
+    {
+      "match": {
+        "brands": [
+          "T-Mobile"
+        ],
+        "athlete_event": "Yordan Álvarez"
+      },
+      "set": {
+        "brand": "T-Mobile",
+        "campaign_name": "The First Call / La Primera Llamada",
+        "athlete_event": "Yordan Álvarez",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "notes_add": "Proposal submitted with a proposed $100,000 campaign budget.",
+      "outreach": [
+        {
+          "method": "Form submission",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "Sponsorship & Community Partnerships form",
+          "subject": "",
+          "body": "",
+          "notes": "Proposal submitted with a proposed $100,000 campaign budget."
+        }
+      ]
+    }
+  ]
+}

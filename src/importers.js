@@ -391,6 +391,7 @@ function parseDashboard(text, filename) {
       opportunities: data.opportunities,
       contacts: Array.isArray(data.contacts) ? data.contacts : [],
       drafts: Array.isArray(data.drafts) ? data.drafts : [],
+      outreach: Array.isArray(data.outreach) ? data.outreach : [],
     };
   }
 
