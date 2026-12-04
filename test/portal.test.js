@@ -192,6 +192,34 @@ test('full workflow', async (t) => {
     assert.equal(heb.campaign_name, 'A Taste of Home');
   });
 
+  await t.test('strict import adds a new campaign instead of overwriting another one for the same brand', async () => {
+    const file = fs.readFileSync(path.join(FX, 'SAMPLE pipeline-update-2.json'), 'utf8');
+    const before = (await call('GET', '/admin/api/opportunities')).json.opportunities;
+    const oldUber = before.find((o) => o.brand === 'Uber');
+    const run = async () => {
+      const p = await call('POST', '/admin/api/import/backup/preview', { filename: 'u2.json', content: file });
+      await call('POST', '/admin/api/import/backup/commit', { token: p.json.token, confirm: true });
+      return p.json.items.map((i) => i.action);
+    };
+    assert.deepEqual(await run(), ['add', 'add', 'add', 'add']);
+    assert.deepEqual(await run(), ['update', 'update', 'update', 'update']);
+    const after = (await call('GET', '/admin/api/opportunities')).json.opportunities;
+    assert.equal(after.length, before.length + 4);
+    const ubers = after.filter((o) => o.brand === 'Uber');
+    assert.equal(ubers.length, 2);
+    const keptOld = ubers.find((o) => o.id === oldUber.id);
+    assert.equal(keptOld.campaign_name, oldUber.campaign_name);
+    const newUber = ubers.find((o) => o.id !== oldUber.id);
+    assert.equal(newUber.campaign_name, 'Who Drove You?');
+    assert.equal(newUber.athlete_event, 'Mike Cameron, Daz Cameron, and Yordan Álvarez');
+    for (const o of after.filter((x) => ['Invisalign', 'Edible Arrangements', 'United Airlines'].includes(x.brand)).concat(newUber)) {
+      assert.equal(o.status, 'Sent');
+      assert.equal(o.date_sent, '2026-12-03');
+      assert.equal(o.follow_up_date, '2026-12-09');
+      assert.equal(o.outreach_count, 1);
+    }
+  });
+
   await t.test('backup export round-trips', async () => {
     const e = await call('GET', '/admin/api/export');
     assert.equal(e.json.app, 'iconx-portal');

@@ -1,0 +1,117 @@
+{
+  "format": "iconx-pipeline-update",
+  "version": 1,
+  "description": "Four opportunities sent Dec 3, 2026. Importing again updates the same entries and skips outreach already logged.",
+  "updates": [
+    {
+      "match": {
+        "brands": [
+          "Invisalign",
+          "Align Technology"
+        ],
+        "athlete_event": "Daz Cameron",
+        "strict": true
+      },
+      "set": {
+        "brand": "Invisalign",
+        "campaign_name": "What Makes You Smile?",
+        "athlete_event": "Daz Cameron",
+        "email": "x@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "x@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    },
+    {
+      "match": {
+        "brands": [
+          "Uber"
+        ],
+        "athlete_event": "Mike Cameron, Daz Cameron, and Yordan Álvarez",
+        "strict": true
+      },
+      "set": {
+        "brand": "Uber",
+        "campaign_name": "Who Drove You?",
+        "athlete_event": "Mike Cameron, Daz Cameron, and Yordan Álvarez",
+        "email": "x@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "x@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    },
+    {
+      "match": {
+        "brands": [
+          "Edible Arrangements",
+          "Edible"
+        ],
+        "athlete_event": "Yordan Álvarez",
+        "strict": true
+      },
+      "set": {
+        "brand": "Edible Arrangements",
+        "campaign_name": "Send One to Your MVP",
+        "athlete_event": "Yordan Álvarez",
+        "email": "x@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "x@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    },
+    {
+      "match": {
+        "brands": [
+          "United Airlines"
+        ],
+        "athlete_event": "Yordan Álvarez",
+        "strict": true
+      },
+      "set": {
+        "brand": "United Airlines",
+        "campaign_name": "The Flight That Brought Us Closer",
+        "athlete_event": "Yordan Álvarez",
+        "email": "x@example.com",
+        "status": "Sent",
+        "next_action": "Follow up"
+      },
+      "outreach": [
+        {
+          "method": "Email",
+          "sent_date": "2026-12-03",
+          "follow_up_date": "2026-12-09",
+          "recipient": "x@example.com",
+          "subject": "",
+          "body": ""
+        }
+      ]
+    }
+  ]
+}

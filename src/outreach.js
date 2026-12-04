@@ -130,6 +130,8 @@ function createOutreach(db) {
     const athlete = norm(match.athlete_event || set.athlete_event);
     const campaigns = [...parts(set.campaign_name), ...(match.campaigns || []).flatMap(parts)];
     let c = db.prepare('SELECT * FROM opportunities ORDER BY id').all().filter((o) => brands.length && overlaps(parts(o.brand), brands));
+    // "strict": the campaign must match too (or be blank), so a different campaign for the same brand is never overwritten.
+    if (match.strict && campaigns.length) c = c.filter((o) => !o.campaign_name || overlaps(parts(o.campaign_name), campaigns));
     // Same brand = same opportunity. If a brand has several, prefer the same athlete, then the same campaign.
     if (c.length > 1 && athlete) {
       const sameAthlete = c.filter((o) => { const a = norm(o.athlete_event); return a && (a.includes(athlete) || athlete.includes(a)); });
