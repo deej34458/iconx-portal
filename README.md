@@ -173,7 +173,19 @@ Then send yourself a test email to and from `dee@iconxpartners.com`. In Purelyma
   - Drafts use only the facts you enter. They never call you the founder, and they mention a deck only if you tick **Mention an attached deck**.
   - **Save draft** stores it against the opportunity.
   - Copying or saving never changes the status. **Mark as sent…** records the sent date and lets you pick a follow-up date (+3, +7, +14, a specific date, or none).
+- **Outreach and follow-ups.** **Mark as sent**, **Log outreach**, and **Log follow-up** record how you reached out (email, form submission, and others), the actual date, the recipient or form, the subject, and the message exactly as sent (paste it from Purelymail, or leave it blank).
+  - The follow-up date defaults to 6 calendar days later, Eastern time, and you can change it.
+  - Each new touch moves the next follow-up forward from that latest outreach.
+  - Only opportunities still in **Sent** (waiting on a reply) are flagged as due. Moving one to Replied, Meeting, Negotiating, Won, or Closed stops the flag and keeps the history, which you can see under **Edit**.
 - **Data.** Import the dashboard HTML or a JSON backup (with a preview and confirmation before replacing), import contact spreadsheets, and download a backup.
+
+## "Update or add" import files
+
+A file with `"format": "iconx-pipeline-update"` updates matching opportunities and adds the rest. Nothing is replaced or deleted.
+- **Matching.** Opportunities match by brand. If a brand has several, the same athlete wins, then the same campaign.
+- **Status.** Status only moves forward, so a deal you've moved to Replied stays Replied.
+- **No duplicates.** Outreach already logged (same date, method, and recipient) is skipped, so importing the same file twice changes nothing.
+- **Older portal versions.** They reject these files instead of treating them as a full replacement.
 
 ## Files
 
