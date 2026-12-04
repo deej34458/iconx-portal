@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>ICONX Portal</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#pipeline"><img src="/img/iconx-wordmark-600.png" width="120" height="23" alt="ICONX"><span>Portal</span></a>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#pipeline" data-tab="pipeline">Pipeline</a>
+      <a href="#contacts" data-tab="contacts">Contacts</a>
+      <a href="#drafts" data-tab="drafts">Email Drafts</a>
+      <a href="#data" data-tab="data">Data</a>
+    </nav>
+    <button class="btn ghost small" id="signout" type="button">Sign out</button>
+  </header>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <dialog id="modal" class="modal"><div id="modal-body"></div></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/admin/assets/app.js"></script>
+</body>
+</html>

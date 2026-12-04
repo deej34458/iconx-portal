@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "savedAt": "2026-11-20",
+  "deals": [
+    {
+      "brand": "Mi Tienda",
+      "campaignName": "Hometown Heroes",
+      "athleteOrEvent": "Sample Player A",
+      "campaignIdea": "Bilingual in-store campaign",
+      "status": "Replied",
+      "dateSent": "11/10/2026",
+      "followUpDate": "2026-11-24",
+      "nextAction": "Check in"
+    },
+    {
+      "brand": "Whataburger",
+      "campaignName": "Late Night Slugger",
+      "athleteOrEvent": "Sample Player B",
+      "campaignIdea": "Post-game meal series",
+      "status": "Sent",
+      "dateSent": "11/10/2026",
+      "followUpDate": "2026-11-24",
+      "nextAction": "Check in"
+    },
+    {
+      "brand": "Uber",
+      "campaignName": "Ride to the Diamond",
+      "athleteOrEvent": "Sample Player C",
+      "campaignIdea": "Rides to youth camps",
+      "status": "Meeting",
+      "dateSent": "11/10/2026",
+      "followUpDate": "2026-11-24",
+      "nextAction": "Check in"
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+@font-face {
+  font-family: "Big Shoulders";
+  src: url("/fonts/big-shoulders-display.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("/fonts/archivo.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+:root {
+  --paper: #FBF8F2;
+  --hide: #FFFEFA;
+  --ink: #2B2D2F;
+  --graphite: #64676B;
+  --chalk: #E5DFD3;
+  --seam: #FA4300;
+  --display: "Big Shoulders", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --text: "Archivo", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--text);
+  font-size: 18px;
+  line-height: 1.6;
+  overflow-x: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The baseball: one large ball running off the right edge. */
+.ball {
+  position: fixed;
+  z-index: 0;
+  --w: min(118vh, 1040px);
+  width: var(--w);
+  height: auto;
+  top: 50%;
+  /* Keep the ball's left edge at about 58% of the screen so the headline never meets the stitches. */
+  right: calc(42vw - var(--w));
+  transform: translateY(-50%) rotate(-14deg);
+  pointer-events: none;
+}
+.ball .hide { fill: var(--hide); stroke: var(--chalk); stroke-width: 3; }
+.ball .seam { fill: none; stroke: #EFE8DC; stroke-width: 3; }
+.ball .st { fill: none; stroke: var(--seam); stroke-width: 6.5; stroke-linecap: round; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ball .st {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: stitch .32s cubic-bezier(.2, .8, .3, 1.4) forwards;
+  }
+  @keyframes stitch {
+    from { opacity: 0; transform: scale(.2); }
+    to { opacity: 1; transform: scale(1); }
+  }
+}
+
+.site {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: clamp(40px, 9vh, 96px) clamp(24px, 7vw, 96px) 40px;
+}
+.site > * { max-width: min(34rem, 46vw); }
+.site > header { max-width: 44rem; }
+
+.wordmark { display: block; width: 220px; height: auto; }
+.tagline {
+  margin: 14px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-stretch: 112%;
+  color: var(--graphite);
+}
+.headline {
+  margin: clamp(40px, 8vh, 80px) 0 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: clamp(58px, 9vw, 124px);
+  line-height: .86;
+  letter-spacing: -.005em;
+  text-transform: uppercase;
+  color: var(--ink);
+  max-width: 6.2em;
+}
+.intro {
+  margin: 32px 0 0;
+  font-size: clamp(19px, 1.6vw, 22px);
+  line-height: 1.5;
+  font-stretch: 96%;
+  max-width: 27em;
+}
+
+.specialties, .contact { margin-top: clamp(44px, 7vh, 72px); }
+h2 {
+  margin: 0 0 14px;
+  font-family: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  font-stretch: 118%;
+  letter-spacing: 0;
+  color: var(--graphite);
+}
+.specialties ul { margin: 0; padding: 0; list-style: none; }
+.specialties li {
+  padding: 5px 0 5px 32px;
+  background: url("/img/stitch.svg") no-repeat 0 .5em / 20px 20px;
+  font-size: 19px;
+}
+.email {
+  display: inline-block;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(36px, 5vw, 60px);
+  line-height: 1;
+  color: var(--ink);
+  text-decoration: none;
+  padding-bottom: 6px;
+  background: url("/img/seam-line.svg") repeat-x 0 100% / 26px 10px;
+  word-break: break-word;
+}
+.email:hover { color: var(--seam); }
+a:focus-visible { outline: 3px solid var(--seam); outline-offset: 4px; border-radius: 2px; }
+
+.foot {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px clamp(24px, 7vw, 96px) 32px;
+  font-size: 14px;
+  color: var(--graphite);
+}
+
+/* Below desktop the ball moves to the top corner, behind nothing. */
+@media (max-width: 860px) {
+  .ball {
+    position: absolute;
+    width: 92vw;
+    top: -34vw;
+    right: -42vw;
+    transform: rotate(-14deg);
+  }
+  .site { padding-top: 36px; }
+  .site > * { max-width: 34rem; }
+  .headline { margin-top: 30vw; }
+}
+@media (max-width: 480px) {
+  .wordmark { width: 168px; }
+  .tagline { font-size: 16px; margin-top: 10px; max-width: 10.5em; text-wrap: balance; }
+  .headline { margin-top: 32vw; font-size: 15.5vw; }
+  .email { font-size: 9.4vw; }
+}
+
+/* 404 */
+.notfound .headline { font-size: clamp(48px, 8vw, 96px); }
+.notfound a { color: var(--ink); }
+
+.s1{animation-delay:0.295s}
+.s2{animation-delay:0.340s}
+.s3{animation-delay:0.385s}
+.s4{animation-delay:0.430s}
+.s5{animation-delay:0.475s}
+.s6{animation-delay:0.520s}
+.s7{animation-delay:0.565s}
+.s8{animation-delay:0.610s}
+.s9{animation-delay:0.655s}
+.s10{animation-delay:0.700s}
+.s11{animation-delay:0.745s}
+.s12{animation-delay:0.790s}
+.s13{animation-delay:0.835s}
+.s14{animation-delay:0.880s}
+.s15{animation-delay:0.925s}
+.s16{animation-delay:0.970s}
+.s17{animation-delay:1.015s}
+.s18{animation-delay:1.060s}
+.s19{animation-delay:1.105s}
+.s20{animation-delay:1.150s}
+.s21{animation-delay:1.195s}
+.s22{animation-delay:1.240s}
+.s23{animation-delay:1.285s}
+.s24{animation-delay:1.330s}
+.s25{animation-delay:1.375s}
+.s26{animation-delay:1.420s}
+.s27{animation-delay:1.465s}
+.s28{animation-delay:1.510s}
+.s29{animation-delay:1.555s}
+.s30{animation-delay:1.600s}
+.s31{animation-delay:1.645s}
+.s32{animation-delay:1.690s}
+.s33{animation-delay:1.735s}
+.s34{animation-delay:1.780s}
+.s35{animation-delay:1.825s}
+.s36{animation-delay:1.870s}
+.s37{animation-delay:1.915s}
+.s38{animation-delay:1.960s}
+.s39{animation-delay:2.005s}
+.s40{animation-delay:2.050s}
+.s41{animation-delay:2.095s}
+.s42{animation-delay:2.140s}
+.s43{animation-delay:2.185s}
+.s44{animation-delay:2.230s}
+.s45{animation-delay:2.275s}
+.s46{animation-delay:2.320s}
+
+/* Recent partnerships (hidden until a Won deal is published from the portal) */
+.partnerships { margin-top: clamp(44px, 7vh, 72px); }
+.partnerships[hidden] { display: none; }
+.partnerships ul { margin: 0; padding: 0; list-style: none; }
+.partnerships li {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(26px, 3vw, 34px);
+  line-height: 1.15;
+  padding: 6px 0;
+}
+.partnerships .brand { color: var(--ink); }
+.partnerships .who { color: var(--ink); }
+.partnerships li { color: var(--graphite); }
+
+/* Separate inquiry routes under the email */
+.routes { margin: 18px 0 0; display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 16px; }
+.routes a {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--chalk);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.routes a:hover { text-decoration-color: var(--seam); }

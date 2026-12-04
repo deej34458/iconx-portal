@@ -1,0 +1,127 @@
+'use strict';
+// Run: npm test   (uses an in-memory database and the SAMPLE fixtures; never touches real data)
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { openDb } = require('../src/db');
+const { setAdmin } = require('../src/auth');
+const { createApp } = require('../src/server');
+
+const FX = path.join(__dirname, 'fixtures');
+const PASSWORD = 'Test-Password-1234';
+
+test('full workflow', async (t) => {
+  const db = openDb(':memory:');
+  setAdmin(db, 'dee', PASSWORD);
+  const server = createApp(db).listen(0);
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let cookie = '';
+  let csrf = '';
+  const call = async (method, url, body) => {
+    const r = await fetch(base + url, { method, redirect: 'manual', headers: { cookie, 'content-type': 'application/json', 'x-csrf-token': csrf }, body: body && JSON.stringify(body) });
+    const text = await r.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch { /* not json */ }
+    return { status: r.status, json, text, headers: r.headers };
+  };
+  const signIn = async () => {
+    const r = await call('POST', '/admin/login', { username: 'dee', password: PASSWORD });
+    assert.equal(r.status, 200);
+    cookie = r.headers.get('set-cookie').split(';')[0];
+    csrf = (await call('GET', '/admin/api/session')).json.csrf;
+  };
+
+  await t.test('public page has no private data', async () => {
+    const r = await call('GET', '/');
+    assert.equal(r.status, 200);
+    assert.match(r.text, /mailto:dee@iconxpartners\.com/);
+  });
+
+  await t.test('signed-out visitors are blocked', async () => {
+    assert.equal((await call('GET', '/admin')).status, 302);
+    assert.equal((await call('GET', '/admin/assets/app.js')).status, 302);
+    for (const u of ['/admin/api/opportunities', '/admin/api/contacts?q=uber', '/admin/api/export']) assert.equal((await call('GET', u)).status, 401);
+    assert.equal((await call('POST', '/admin/login', { username: 'dee', password: 'nope' })).status, 401);
+  });
+
+  await signIn();
+
+  await t.test('writes need the CSRF token', async () => {
+    const saved = csrf;
+    csrf = 'wrong';
+    assert.equal((await call('POST', '/admin/api/opportunities', { brand: 'X' })).status, 403);
+    csrf = saved;
+  });
+
+  await t.test('imports starter dashboard and contacts', async () => {
+    const html = fs.readFileSync(path.join(FX, 'SAMPLE ICONX-Dashboard.html'), 'utf8');
+    const p = await call('POST', '/admin/api/import/backup/preview', { filename: 'ICONX-Dashboard.html', content: html });
+    assert.equal(p.json.incoming.opportunities, 10);
+    assert.deepEqual(p.json.incoming.by_status, { Sent: 2, Draft: 8 });
+    assert.equal((await call('POST', '/admin/api/import/backup/commit', { token: p.json.token })).status, 400, 'needs confirm');
+    assert.equal((await call('POST', '/admin/api/import/backup/commit', { token: p.json.token, confirm: true })).status, 200);
+    const files = ['SAMPLE Influencer Marketing Contacts.xlsx', 'SAMPLE File for NIL.xlsx'].map((n) => ({ name: n, base64: fs.readFileSync(path.join(FX, n)).toString('base64') }));
+    const cp = await call('POST', '/admin/api/import/contacts/preview', { files });
+    assert.equal(cp.json.total, 9);
+    assert.equal(cp.json.duplicates, 2);
+    const cc = await call('POST', '/admin/api/import/contacts/commit', { token: cp.json.token });
+    assert.equal(cc.json.added, 9);
+  });
+
+  let uberOpp;
+  let jordan;
+  await t.test('search Uber, draft, copy leaves Draft, mark Sent', async () => {
+    const s = await call('GET', '/admin/api/contacts?q=Uber');
+    jordan = s.json.contacts.find((c) => c.first_name === 'Jordan' && c.linkedin);
+    assert.ok(jordan && jordan.title && jordan.email && jordan.linkedin);
+    assert.equal(jordan.verified, 0);
+    uberOpp = (await call('GET', '/admin/api/opportunities')).json.opportunities.find((o) => o.brand === 'Uber');
+    assert.equal(uberOpp.status, 'Draft');
+    const g = await call('POST', '/admin/api/drafts/generate', { contact_id: jordan.id, opportunity_id: uberOpp.id, opportunity: { athlete_intro: 'a shortstop from Atlanta' } });
+    assert.match(g.json.body, /^Hi Jordan,/);
+    assert.match(g.json.body, /D\. Jenkins with ICONX/);
+    assert.doesNotMatch(g.json.body, /founder|deck|attached/i);
+    assert.equal(g.json.recipient, jordan.email);
+    const saved = await call('POST', '/admin/api/drafts', { opportunity_id: uberOpp.id, contact_id: jordan.id, link_contact: true, recipient: g.json.recipient, subject: g.json.subject, body: g.json.body });
+    assert.equal(saved.json.opportunity.status, 'Draft');
+    assert.equal(saved.json.opportunity.contact_id, jordan.id);
+    const m = await call('POST', `/admin/api/opportunities/${uberOpp.id}/mark-sent`, { date_sent: '2026-12-03', follow_up_date: '2026-12-10' });
+    assert.equal(m.json.opportunity.status, 'Sent');
+  });
+
+  await t.test('changes survive sign-out and sign-in', async () => {
+    assert.equal((await call('POST', '/admin/logout')).status, 200);
+    assert.equal((await call('GET', '/admin/api/opportunities')).status, 401);
+    await signIn();
+    const o = (await call('GET', '/admin/api/opportunities')).json.opportunities.find((x) => x.id === uberOpp.id);
+    assert.equal(o.status, 'Sent');
+    assert.equal(o.date_sent, '2026-12-03');
+    assert.equal(o.follow_up_date, '2026-12-10');
+    assert.equal(o.draft_count, 1);
+  });
+
+  await t.test('only Won deals switched on reach the public site', async () => {
+    assert.deepEqual((await (await fetch(base + '/partnerships.json')).json()), []);
+    await call('PUT', `/admin/api/opportunities/${uberOpp.id}`, { show_on_site: true }); // still Sent: must stay private
+    assert.deepEqual((await (await fetch(base + '/partnerships.json')).json()), []);
+    await call('PUT', `/admin/api/opportunities/${uberOpp.id}`, { status: 'Won', show_on_site: true });
+    const pub = await (await fetch(base + '/partnerships.json')).json();
+    assert.deepEqual(pub, [{ brand: 'Uber', athlete_event: 'Sample Player C' }]);
+    await call('PUT', `/admin/api/opportunities/${uberOpp.id}`, { status: 'Sent' });
+    assert.deepEqual((await (await fetch(base + '/partnerships.json')).json()), []);
+  });
+
+  await t.test('backup export round-trips', async () => {
+    const e = await call('GET', '/admin/api/export');
+    assert.equal(e.json.app, 'iconx-portal');
+    const p = await call('POST', '/admin/api/import/backup/preview', { filename: 'b.json', content: e.text });
+    assert.equal(p.json.kind, 'iconx-backup');
+    await call('POST', '/admin/api/import/backup/commit', { token: p.json.token, confirm: true });
+    const after = (await call('GET', '/admin/api/export')).json;
+    assert.deepEqual(after.opportunities, e.json.opportunities);
+    assert.deepEqual(after.contacts, e.json.contacts);
+    assert.deepEqual(after.drafts, e.json.drafts);
+  });
+});

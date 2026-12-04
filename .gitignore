@@ -1,0 +1,14 @@
+node_modules/
+data/
+*.db
+*.db-*
+.env
+.env.*
+!.env.example
+# Never commit real contact spreadsheets, dashboards, or backups
+*.xlsx
+*.xls
+*.csv
+ICONX-backup-*.json
+private/
+!test/fixtures/*.xlsx
